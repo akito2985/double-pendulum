@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="ja">
+    <head>
+    <meta charset="UTF-8">
+    <title>振り子シミュレーション</title>
+</head>
+<body>
+    <canvas id="myCanvas" width="600" height="400" style="border:1px solid #000;"></canvas>
+    <canvas id="myCanvas" width="600" height="400" style="border:1px solid #000;"></canvas>
+    
+    <br>
+    <button id="toggleBtn" style="font-size: 20px; padding: 10px 20px;">Stop</button>
+    <button id="resetBtn">リセット</button>
+    <div style="margin-top: 10px;">
+    <label>紐の長さ L: <span id="lengthValue">200</span></label>
+    <input type="range" id="lengthSlider" min="50" max="300" step="1" value="200">
+    <label>おもり１の質量 m1: <span id="m1Value">50</span></label>
+    <input type="range" id="m1Slider" min="1" max="50" step="1" value="50">
+    </div>
+    
+    <script>
+        // ここからがJavaScriptの世界です
+        // (A) HTML要素の取得
+const canvas = document.getElementById('myCanvas');
+const ctx = canvas.getContext('2d');
+const toggleBtn = document.getElementById('toggleBtn');
+const lengthSlider = document.getElementById('lengthSlider');
+const lengthValue = document.getElementById('lengthValue');
+const m1Slider = document.getElementById('m1Slider');
+const m1Value = document.getElementById('m1Value');
+
+// (B) 状態（State）の定義：二重振り子用に変数を拡張
+let isRunning = true;
+const g = 9.8;
+let m1 = 10, m2 = 10; // 質量
+let L1 = 150, L2 = 150; // 紐の長さ（L1はスライダーで変化）
+
+// 状態ベクトル: [theta1, theta2, omega1, omega2]
+let state = [Math.PI / 2, Math.PI / 2, 0, 0]; 
+const dt = 0.5; // タイムステップ
+
+let trail = []; // 軌跡を保存する空の配列
+const maxTrail = 200; // 残す軌跡の長さ（フレーム数）
+
+// UIのイベントリスナー（昨日のまま）
+toggleBtn.addEventListener('click', function() {
+    isRunning = !isRunning;
+    if (isRunning) {
+        toggleBtn.textContent = 'Stop';
+        update();
+    } else {
+        toggleBtn.textContent = 'Start';
+    }
+});
+
+lengthSlider.addEventListener('input', function(e) {
+    L1 = Number(e.target.value);
+    lengthValue.textContent = L1;
+});
+
+m1Slider.addEventListener('input', function(e) {
+    m1 = Number(e.target.value);
+    m1Value.textContent = m1;
+});
+// (C) 運動方程式（微分を計算する関数）
+// 引数 s は状態配列 [th1, th2, w1, w2]
+function getDerivatives(s) {
+    const th1 = s[0];
+    const th2 = s[1];
+    const w1 = s[2];
+    const w2 = s[3];
+
+    const delta = th1 - th2;
+    const den1 = 2 * m1 + m2 - m2 * Math.cos(2 * th1 - 2 * th2);
+    
+    // th1の角加速度
+    const num1 = -g * (2 * m1 + m2) * Math.sin(th1) - m2 * g * Math.sin(th1 - 2 * th2) 
+                 - 2 * Math.sin(delta) * m2 * (w2 * w2 * L2 + w1 * w1 * L1 * Math.cos(delta));
+    const a1 = num1 / (L1 * den1);
+
+    // th2の角加速度
+    const num2 = 2 * Math.sin(delta) * (w1 * w1 * L1 * (m1 + m2) + g * (m1 + m2) * Math.cos(th1) 
+                 + w2 * w2 * L2 * m2 * Math.cos(delta));
+    const a2 = num2 / (L2 * den1);
+
+    // [d(th1)/dt, d(th2)/dt, d(w1)/dt, d(w2)/dt] を返す
+    return [w1, w2, a1, a2];
+}
+
+// (D) ルンゲ・クッタ法 (RK4) の1ステップ
+function stepRK4() {
+    const k1 = getDerivatives(state);
+    
+    const state_k2 = state.map((val, i) => val + 0.5 * dt * k1[i]);
+    const k2 = getDerivatives(state_k2);
+    
+    const state_k3 = state.map((val, i) => val + 0.5 * dt * k2[i]);
+    const k3 = getDerivatives(state_k3);
+    
+    const state_k4 = state.map((val, i) => val + dt * k3[i]);
+    const k4 = getDerivatives(state_k4);
+
+    // 状態を更新
+    state = state.map((val, i) => val + (dt / 6.0) * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]));
+}
+
+// (E) メインループ（計算と描画）
+function update() {
+    if (!isRunning) return;
+
+    // 1. 物理計算を1ステップ進める
+    stepRK4();
+
+    // 画面リセット
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // 2. 座標の計算
+    const originX = 300;
+    const originY = 100; // 少し下げました
+
+    // --- 軌跡の描画 ---
+    if (trail.length > 1) {
+        ctx.beginPath();
+        ctx.moveTo(trail[0].x, trail[0].y);
+        for (let i = 1; i < trail.length; i++) {
+            ctx.lineTo(trail[i].x, trail[i].y);
+        }
+        ctx.strokeStyle = "rgba(255, 0, 0, 0.5)"; // 半透明の赤色
+        ctx.lineWidth = 2;
+        ctx.stroke();
+    }
+    // --- 通常の線や重りの描画に戻す ---
+    ctx.strokeStyle = "black"; // 色を黒に戻す
+    
+    // 第1の重り
+    const x1 = originX + L1 * Math.sin(state[0]);
+    const y1 = originY + L1 * Math.cos(state[0]);
+    
+    console.log("x1の座標:", x1);
+    
+    // 第2の重り
+    const x2 = x1 + L2 * Math.sin(state[1]);
+    const y2 = y1 + L2 * Math.cos(state[1]);
+
+    trail.push({ x: x2, y: y2 }); // 配列の末尾に追加
+    if (trail.length > maxTrail) {
+        trail.shift(); // 配列の先頭（一番古いデータ）を削除
+    }
+
+    
+    // 3. 描画
+    // 線を描く
+    ctx.beginPath();
+    ctx.moveTo(originX, originY);
+    ctx.lineTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // 第1の重りを描く
+    ctx.beginPath();
+    ctx.arc(x1, y1, 15, 0, Math.PI * 2);
+    ctx.fillStyle = "blue";
+    ctx.fill();
+
+    // 第2の重りを描く
+    ctx.beginPath();
+    ctx.arc(x2, y2, 15, 0, Math.PI * 2);
+    ctx.fillStyle = "red";
+    ctx.fill();
+
+
+
+    requestAnimationFrame(update);
+}
+// リセットボタンの神経（イベント）
+const resetBtn = document.getElementById('resetBtn');
+resetBtn.addEventListener('click', function() {
+    // ① 状態（State）を最初の角度（90度）と速度ゼロに上書きする
+    state = [Math.PI / 2, Math.PI / 2, 0, 0];
+    
+    // ② 軌跡（trail）の記憶を一度空っぽにする（超重要！）
+    trail = [];
+});
+
+// 最初の実行
+update();
+    </script>
+</body>
+</html>
